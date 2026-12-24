@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Лабораторная №8 — чат</title>
+  <style>
+    body { font: 16px Arial; max-width: 760px; margin: 35px auto; padding: 0 16px; }
+    form { display: flex; gap: 8px; margin: 14px 0; }
+    input { flex: 1; padding: 10px; }
+    button, select { padding: 10px; cursor: pointer; }
+    #status { color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Лабораторная работа №8 — чат</h1>
+  <label for="mode">Режим получения сообщений:</label>
+  <select id="mode">
+    <option value="ajax">AJAX — опрос каждые 2 секунды</option>
+    <option value="poll">Comet — long polling</option>
+  </select>
+  <p id="status">Подключение...</p>
+  <form id="form">
+    <input id="message" placeholder="Введите сообщение..." required>
+    <button>Отправить</button>
+  </form>
+  <h2>Сообщения</h2>
+  <ul id="messages"></ul>
+  <p><a href="/websocket.html">Открыть вариант WebSocket</a></p>
+
+<script>
+const form = document.querySelector("#form");
+const input = document.querySelector("#message");
+const list = document.querySelector("#messages");
+const mode = document.querySelector("#mode");
+const status = document.querySelector("#status");
+let lastId = 0;
+let timer;
+let stopped = false;
+const shown = new Set();
+
+function show(message) {
+  if (shown.has(message.id)) return;
+  shown.add(message.id);
+  lastId = Math.max(lastId, message.id);
+  const li = document.createElement("li");
+  li.textContent = `[${message.time}] ${message.text}`;
+  list.append(li);
+}
+
+async function load() {
+  const response = await fetch("/api/messages");
+  if (!response.ok) throw new Error("Ошибка загрузки");
+  (await response.json()).forEach(show);
+}
+
+async function pollLoop() {
+  while (!stopped && mode.value === "poll") {
+    try {
+      const response = await fetch(`/api/poll?since=${lastId}`);
+      (await response.json()).forEach(show);
+      status.textContent = "Comet: ожидание новых сообщений";
+    } catch {
+      status.textContent = "Ошибка соединения";
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  }
+}
+
+function start() {
+  stopped = true;
+  clearInterval(timer);
+  stopped = false;
+  if (mode.value === "ajax") {
+    async function update() {
+      try {
+        await load();
+        status.textContent = "AJAX: обновление каждые 2 секунды";
+      } catch {
+        status.textContent = "Ошибка AJAX";
+      }
+    }
+    update();
+    timer = setInterval(update, 2000);
+  } else {
+    pollLoop();
+  }
+}
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  const text = input.value.trim();
+  if (!text) return;
+  const response = await fetch("/api/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text })
+  });
+  const message = await response.json();
+  if (!response.ok) {
+    status.textContent = message.error || "Ошибка отправки";
+    return;
+  }
+  if (mode.value === "poll") show(message);
+  input.value = "";
+});
+
+mode.addEventListener("change", start);
+start();
+</script>
+</body>
+</html>

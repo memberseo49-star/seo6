@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Лабораторная №8 — чат</title>
+  <style>
+    body { font: 16px Arial, sans-serif; max-width: 760px; margin: 35px auto; padding: 0 16px; }
+    h1 { margin-bottom: 8px; }
+    .controls, form { display: flex; gap: 8px; margin: 14px 0; flex-wrap: wrap; }
+    input { flex: 1; min-width: 180px; padding: 10px; }
+    button, select { padding: 10px 14px; cursor: pointer; }
+    #messages { padding-left: 22px; }
+    #status { color: #555; }
+    .hint { color: #555; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>Лабораторная работа №8 — чат</h1>
+  <p>Открой эту страницу в двух вкладках и отправляй сообщения.</p>
+
+  <label for="mode">Способ получения сообщений:</label>
+  <select id="mode">
+    <option value="ajax">AJAX — опрос каждые 2 секунды</option>
+    <option value="poll">Comet — long polling</option>
+  </select>
+  <p id="status">Режим не выбран</p>
+
+  <form id="form">
+    <input id="message" maxlength="300" placeholder="Введите сообщение..." autocomplete="off" required>
+    <button type="submit">Отправить</button>
+  </form>
+
+  <h2>Сообщения</h2>
+  <ul id="messages"></ul>
+  <p><a href="/websocket.html">Открыть вариант чата на WebSocket</a></p>
+  <p class="hint">AJAX делает запрос каждые 2 секунды. Long polling ждёт сообщение на сервере и сразу повторяет запрос после ответа.</p>
+
+  <script>
+    const form = document.querySelector("#form");
+    const input = document.querySelector("#message");
+    const list = document.querySelector("#messages");
+    const mode = document.querySelector("#mode");
+    const status = document.querySelector("#status");
+
+    let timer = null;
+    let stopped = false;
+    let lastId = 0;
+    const displayed = new Set();
+
+    // Добавляем сообщение в список, не вставляя пользовательский текст как HTML.
+    function showMessage(message) {
+      if (displayed.has(message.id)) return;
+      displayed.add(message.id);
+      lastId = Math.max(lastId, message.id);
+      const li = document.createElement("li");
+      li.textContent = `[${message.time}] ${message.text}`;
+      list.append(li);
+    }
+
+    async function loadMessages() {
+      const response = await fetch("/api/messages");
+      if (!response.ok) throw new Error("Не удалось загрузить сообщения");
+      (await response.json()).forEach(showMessage);
+    }
+
+    // Режим AJAX: запрос к серверу каждые 2000 миллисекунд.
+    async function ajaxLoop() {
+      try {
+        await loadMessages();
+        status.textContent = "AJAX: обновление каждые 2 секунды";
+      } catch (error) {
+        status.textContent = "Ошибка AJAX: " + error.message;
+      }
+    }
+
+    // Режим Comet: запрос ждёт до появления сообщения или тайм-аута.
+    async function pollLoop() {
+      while (!stopped && mode.value === "poll") {
+        try {
+          const response = await fetch(`/api/poll?since=${lastId}`);
+          if (!response.ok) throw new Error("Ошибка long polling");
+          const messages = await response.json();
+          messages.forEach(showMessage);
+          status.textContent = "Comet: ожидание новых сообщений";
+        } catch (error) {
+          status.textContent = "Ошибка Comet: " + error.message;
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+      }
+    }
+
+    function startMode() {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      stopped = false;
+      if (mode.value === "ajax") {
+        status.textContent = "AJAX: подключение...";
+        ajaxLoop();
+        timer = setInterval(ajaxLoop, 2000);
+      } else {
+        status.textContent = "Comet: подключение...";
+        pollLoop();
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      try {
+        const response = await fetch("/api/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Не удалось отправить сообщение");
+        input.value = "";
+        input.focus();
+        // В AJAX-режиме отправитель увидит сообщение при следующем обновлении.
+        if (mode.value === "poll") showMessage(result);
+      } catch (error) {
+        status.textContent = "Ошибка отправки: " + error.message;
+      }
+    });
+
+    mode.addEventListener("change", startMode);
+    startMode();
+  </script>
+</body>
+</html>

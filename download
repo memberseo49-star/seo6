@@ -1,0 +1,4 @@
+node_modules/
+progress-app/node_modules/
+progress-app/dist/
+.env

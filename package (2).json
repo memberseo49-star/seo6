@@ -1,0 +1,14 @@
+{
+  "name": "lab8-react-and-realtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Лабораторная работа №8: React, AJAX, long polling и WebSocket",
+  "scripts": {
+    "start": "node server.js",
+    "dev:react": "npm --prefix progress-app run dev"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
